@@ -6,6 +6,7 @@ pub struct CliArgs {
     pub tracks: Option<Vec<u8>>,
     pub out_dir: PathBuf,
     pub skip_artwork: bool,
+    pub number_tracks: bool,
 }
 
 pub fn parse_cli_args() -> CliArgs {
@@ -13,6 +14,7 @@ pub fn parse_cli_args() -> CliArgs {
     let mut tracks: Option<Vec<u8>> = None;
     let mut out: Option<String> = None;
     let mut skip_artwork = false;
+    let mut number_tracks = false;
     let mut args = env::args().skip(1);
 
     while let Some(arg) = args.next() {
@@ -63,6 +65,11 @@ pub fn parse_cli_args() -> CliArgs {
             continue;
         }
 
+        if arg == "--number-tracks" {
+            number_tracks = true;
+            continue;
+        }
+
         if arg == "--skip-artwork" {
             skip_artwork = true;
             continue;
@@ -78,6 +85,7 @@ pub fn parse_cli_args() -> CliArgs {
         tracks,
         out_dir,
         skip_artwork,
+        number_tracks,
     }
 }
 
@@ -154,6 +162,7 @@ Options:
   --track <LIST>       Comma-separated track numbers to rip (0..=99), e.g. 1,2,5
   --out <DIR>          Existing output directory (defaults to current directory)
   --skip-artwork       Skip downloading album artwork
+  --number-tracks      Prefix every filename with the track number (disc and track on multi-CD releases)
   --help, -h           Show this help message
     "#
     );

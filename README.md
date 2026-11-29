@@ -8,6 +8,8 @@ By default, it will try to automatically detect a CD drive with an audio CD in i
 
 Tracks normally use just the title as their filename. However, if there are multiple tracks with the same name, they get the track number in front of them (e.g. `05 – Untitled.flac` and `11 – Untitled.flac`). If there are multiple discs, they also get a disc number in front of the track number to avoid collision.
 
+To number **every** filename, run `audio-cd-ripper --number-tracks`. A single-CD release uses only track numbers like `05 - Title.flac`; and a multi-CD release uses `1-05 - Title.flac` on disc 1 and `2-05 - Title.flac` on disc 2, even if you rip only one disc or use `--track`.
+
 When resuming, the ripper checks the FLAC's `DISCNUMBER` and `TRACKNUMBER` metadata. A previously saved track with matching tags is skipped or renamed if there are multiple tracks with the same title. Tracks without metadata (in theory this should not happen as this application tags every track) are left untouched.
 
 ## Install from crates.io

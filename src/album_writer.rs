@@ -6,7 +6,7 @@ use std::io::Result;
 use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
-use track_files::{FilenamePlan, TrackId, move_noclobber, sanitize_title};
+use track_files::{FilenamePlan, Numbering, TrackId, move_noclobber, sanitize_title};
 
 use crate::music_brainz::{Album, AlbumTrack};
 use cd_da_reader::{CdReader, Toc};
@@ -24,20 +24,31 @@ pub fn write_album(
     selected_tracks: Option<&[u8]>,
     out_dir: &Path,
     skip_artwork: bool,
+    number_tracks: bool,
 ) -> Result<()> {
     let new_dir = out_dir.join(sanitize_title(&album.title));
 
-    let plan = FilenamePlan::new(album.discs().flat_map(|disc| {
-        disc.tracks.iter().map(|track| {
-            (
-                TrackId {
-                    disc: disc.number,
-                    track: track.num,
-                },
-                track.title.as_str(),
-            )
-        })
-    }));
+    let numbering = if number_tracks {
+        Numbering::Always {
+            multi_disc: !album.other_discs.is_empty(),
+        }
+    } else {
+        Numbering::OnCollision
+    };
+    let plan = FilenamePlan::new(
+        numbering,
+        album.discs().flat_map(|disc| {
+            disc.tracks.iter().map(|track| {
+                (
+                    TrackId {
+                        disc: disc.number,
+                        track: track.num,
+                    },
+                    track.title.as_str(),
+                )
+            })
+        }),
+    );
 
     if new_dir.exists() {
         println!(

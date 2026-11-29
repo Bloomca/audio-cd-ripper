@@ -11,6 +11,7 @@ pub fn read_drive(
     tracks: Option<&[u8]>,
     out_dir: &Path,
     skip_artwork: bool,
+    number_tracks: bool,
 ) -> Result<()> {
     println!("Drive with a CD: {drive_label}");
 
@@ -34,7 +35,15 @@ pub fn read_drive(
         println!("Skipping artwork as requested");
     }
 
-    write_album(&album, &reader, &toc, tracks, out_dir, skip_artwork)?;
+    write_album(
+        &album,
+        &reader,
+        &toc,
+        tracks,
+        out_dir,
+        skip_artwork,
+        number_tracks,
+    )?;
 
     Ok(())
 }

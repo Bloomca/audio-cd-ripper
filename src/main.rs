@@ -9,7 +9,7 @@ fn main() {
     let args = cli::parse_cli_args();
 
     let (reader, drive_label) = match args.disk {
-        Some(disk) => match CdReader::open(&disk) {
+        Some(disk) => match CdReader::open_path(&disk) {
             Ok(reader) => (reader, disk),
             Err(error) => {
                 println!("Could not open drive {}: {}", disk, error);

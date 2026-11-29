@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::music_brainz::{Album, AlbumTrack};
-use cd_da_reader::{CdReader, Toc, TrackStreamConfig};
+use cd_da_reader::{CdReader, Toc};
 
 use flac_codec::{
     byteorder::LittleEndian,
@@ -29,7 +29,7 @@ pub fn write_album(
         let Ok(track_num) = track.num.try_into() else {
             println!(
                 "Could not convert the track number into u8 for {}. The value is {}.",
-                &track.title, track.num
+                track.title, track.num
             );
             continue;
         };
@@ -93,7 +93,7 @@ pub fn write_album(
     let mut failed_tracks: Vec<(u8, String)> = Vec::new();
 
     for (track_num, track) in tracks_to_rip {
-        println!("\nWriting track #{}: {}", track_num, &track.title);
+        println!("\nWriting track #{}: {}", track_num, track.title);
 
         match write_track_as_flac_with_progress(
             new_dir.join(sanitize_title(&track.title)),
@@ -105,7 +105,7 @@ pub fn write_album(
         ) {
             Ok(_) => {}
             Err(error) => {
-                println!("Could not write track #{}, {}", track_num, &track.title);
+                println!("Could not write track #{}, {}", track_num, track.title);
                 println!("Error: {:#?}", error);
                 failed_tracks.push((track_num, track.title.clone()));
                 continue;
@@ -114,7 +114,7 @@ pub fn write_album(
 
         println!(
             "\r  Successfully wrote the track #{}: {}",
-            track_num, &track.title
+            track_num, track.title
         );
     }
 
@@ -135,7 +135,7 @@ pub fn write_album(
             Err(error) => {
                 println!(
                     "Could not fetch cover art for {} by {}",
-                    &album.title, &album.artist
+                    album.title, album.artist
                 );
                 println!("{:#?}", error);
             }
@@ -194,7 +194,7 @@ fn write_track_to_temp_flac(
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     const CDDA_SECTOR_BYTES: usize = 2352;
 
-    let mut stream = reader.open_track_stream(toc, track_num, TrackStreamConfig::default())?;
+    let mut stream = reader.open_track_stream(toc, track_num)?;
     let total_sectors = stream.total_sectors();
     let total_secs = stream.total_seconds();
     let total_bytes = u64::from(total_sectors) * CDDA_SECTOR_BYTES as u64;
@@ -290,6 +290,7 @@ fn update_track_metadata(
             vorbis_comment.set("ALBUM", &album.title);
             vorbis_comment.set("ARTIST", &album.artist);
             vorbis_comment.set("TRACKNUMBER", track.num);
+            vorbis_comment.set("DISCNUMBER", album.disc_number);
             vorbis_comment.set("DATE", &album.date);
             vorbis_comment.set("COUNTRY", &album.country);
             if !album.genres.is_empty() {

@@ -35,8 +35,16 @@ pub struct CoverArtArchive {
 
 #[derive(Debug, Deserialize)]
 pub struct Medium {
+    pub position: u32,
     pub format: Option<String>, // "CD", etc.
+    #[serde(default)]
+    pub discs: Vec<Disc>,
     pub tracks: Option<Vec<Track>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Disc {
+    pub id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,7 +146,7 @@ impl MusicBrainzClient {
         let result = self.lookup_by_disc_id(&disc.id, &disc.toc_query, &includes);
 
         match result {
-            Ok(response) => self.parse_metadata(&response),
+            Ok(response) => self.parse_metadata(&response, &disc.id),
             Err(error) => {
                 println!("{:#?}", error);
 
@@ -147,32 +155,19 @@ impl MusicBrainzClient {
         }
     }
 
-    fn parse_metadata(&self, response: &MusicBrainzResponse) -> Option<Album> {
-        let Some(releases) = &response.releases else {
-            return None;
-        };
-
-        if releases.is_empty() {
-            return None;
-        }
-
-        let release = releases.first()?;
+    fn parse_metadata(&self, response: &MusicBrainzResponse, disc_id: &str) -> Option<Album> {
+        let (release, medium) = Self::select_medium(response.releases.as_deref()?, disc_id)?;
 
         let title = release.title.clone();
         let country = release.country.clone().unwrap_or("unknown".to_string());
         let date = release.date.clone().unwrap_or("Unknown date".to_string());
 
-        let cd_media = self.find_cd_media(&release.media)?;
-
-        let Some(tracks) = &cd_media.tracks else {
-            return None;
-        };
-
-        let album_tracks = self.parse_album_tracks(tracks);
+        let album_tracks = self.parse_album_tracks(medium.tracks.as_ref()?);
 
         let album = Album {
             title,
             country,
+            disc_number: medium.position,
             tracks: album_tracks,
             artist: self.parse_artist(&release.artist_credit),
             date,
@@ -183,21 +178,23 @@ impl MusicBrainzClient {
         Some(album)
     }
 
-    /// for now, find the first CD-like media and return it
-    fn find_cd_media<'a>(&self, media: &'a Option<Vec<Medium>>) -> Option<&'a Medium> {
-        let Some(mediums) = media else {
-            return None;
-        };
-
-        for medium in mediums {
-            if let Some(medium_format) = &medium.format
-                && is_cd_media_format(medium_format)
-            {
-                return Some(medium);
+    fn select_medium<'a>(
+        releases: &'a [Release],
+        disc_id: &str,
+    ) -> Option<(&'a Release, &'a Medium)> {
+        let mut first_cd = None;
+        for release in releases {
+            for medium in release.media.as_deref().unwrap_or_default() {
+                if medium.discs.iter().any(|disc| disc.id == disc_id) {
+                    return Some((release, medium));
+                }
+                if first_cd.is_none() && medium.format.as_deref().is_some_and(is_cd_media_format) {
+                    first_cd = Some((release, medium));
+                }
             }
         }
-
-        None
+        // A TOC-based lookup can return releases without an exact Disc ID match.
+        first_cd
     }
 
     fn parse_album_tracks(&self, tracks: &Vec<Track>) -> Vec<AlbumTrack> {
@@ -267,6 +264,7 @@ fn is_cd_media_format(format: &str) -> bool {
 
 #[derive(Debug)]
 pub struct Album {
+    pub disc_number: u32,
     pub title: String,
     pub country: String,
     pub date: String,
@@ -298,5 +296,47 @@ impl AlbumTrack {
             num: parsed_track_num,
             title,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn lookup(disc_id: &str) -> Album {
+        let response = serde_json::from_value(json!({ "releases": [
+            { "id": "a", "title": "First edition", "media": [
+                { "position": 1, "format": "DVD" },
+                { "position": 2, "format": "CD",
+                  "tracks": [{ "number": "1", "title": "First CD" }] }
+            ] },
+            { "id": "b", "title": "Second edition", "media": [
+                { "position": 1, "format": "CD", "discs": [{ "id": "disc-one" }],
+                  "tracks": [{ "number": "1", "title": "In the Flesh?" }] },
+                { "position": 2, "format": "CD", "discs": [{ "id": "other-pressing" }, { "id": "disc-two" }],
+                  "tracks": [{ "number": "1", "title": "Hey You" }] }
+            ] }
+        ] })).unwrap();
+        MusicBrainzClient::new("test", "0", "test")
+            .parse_metadata(&response, disc_id)
+            .unwrap()
+    }
+
+    #[test]
+    fn uses_the_matching_medium_and_its_release() {
+        let album = lookup("disc-two");
+        assert_eq!(album.title, "Second edition");
+        assert_eq!(album.disc_number, 2);
+        assert_eq!(album.tracks[0].num, 1);
+        assert_eq!(album.tracks[0].title, "Hey You");
+    }
+
+    #[test]
+    fn falls_back_to_the_first_cd_when_no_disc_id_matches() {
+        let album = lookup("unknown");
+        assert_eq!(album.title, "First edition");
+        assert_eq!(album.disc_number, 2);
+        assert_eq!(album.tracks[0].title, "First CD");
     }
 }

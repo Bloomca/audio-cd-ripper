@@ -20,10 +20,9 @@ You can install it directly from [crates.io](https://crates.io/crates/audio-cd-r
 cargo install audio-cd-ripper
 ```
 
-Then run:
+Run `audio-cd-ripper help` (or `--help`, `-h`) for usage, options, and examples. With an audio CD inserted, start a rip with:
 
 ```sh
-audio-cd-ripper --help
 audio-cd-ripper
 ```
 

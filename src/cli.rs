@@ -18,7 +18,7 @@ pub fn parse_cli_args() -> CliArgs {
     let mut args = env::args().skip(1);
 
     while let Some(arg) = args.next() {
-        if arg == "--help" || arg == "---help" || arg == "-h" {
+        if matches!(arg.as_str(), "help" | "--help" | "-h" | "---help") {
             print_help();
             std::process::exit(0);
         }
@@ -153,23 +153,40 @@ fn print_help() {
     print!(
         r#"Audio CD ripper
 
-This is an application to rip your audio CDs to local files. It only supports FLAC at the moment, so even after compression, it will take a decent amount of space. This application is mainly supposed to be used without any parameters, by default it will try to automatically detect an audio drive and will create a new folder in the current directory. It uses MusicBrainz database to fetch metadata, including a cover.
+Usage:
+  audio-cd-ripper [OPTIONS]
+  audio-cd-ripper help
 
-When the application fails to read a sector of a track, it will attempt to retry it multiple times, and in case it does not succeed, only that specific track will be skipped. While running the application again with the same parameters, the application will detect if some data is already processed and will only add new tracks or the cover, if any are missing.
+With no options, this application finds a drive with an audio CD, looks up the
+disc metadata on MusicBrainz, and saves all tracks as FLAC files with embedded
+info in an album folder under the current directory. It also downloads cover art
+when available, so the album is recognized by any modern music player with
+relevant information like artist, album name, release year and so on.
+
+Tracks normally use their titles as filenames. Titles that would collide get
+numbered across the release. Multi-disc albums should automatically resolve to
+the same directory.
 
 Options:
-  --disk <PATH>        CD drive path (e.g. disk4, \\.\E:, /dev/sr0, depending on the platform)
+  --disk <PATH>        CD drive path (e.g. disk4, \\.\E:, /dev/sr0,
+                       depending on the platform)
   --track <LIST>       Comma-separated track numbers to rip (0..=99), e.g. 1,2,5
   --out <DIR>          Existing output directory (defaults to current directory)
   --skip-artwork       Skip downloading album artwork
-  --number-tracks      Prefix every filename with the track number (disc and track on multi-CD releases)
-  --help, -h           Show this help message
-    "#
+  --number-tracks      Prefix every filename with the track number
+                       (disc and track on multi-CD releases)
+  --help, -h           Show this help message and exit
+
+Examples:
+  audio-cd-ripper
+  audio-cd-ripper --track 1,2,5 --number-tracks
+  audio-cd-ripper --out ./Music --skip-artwork
+"#
     );
 }
 
 fn exit_with_usage_error(message: &str) -> ! {
     println!("{message}");
-    println!("Use --help to see available options.");
+    println!("Run 'audio-cd-ripper help' to see available options.");
     std::process::exit(2);
 }

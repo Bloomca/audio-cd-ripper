@@ -44,5 +44,5 @@ fn print_album_info(album: &Album) {
         "Found album {} by {} from {}, {} release",
         album.title, album.artist, album.date, album.country
     );
-    println!("There are {} tracks total", album.tracks.len());
+    println!("There are {} tracks total", album.disc.tracks.len());
 }

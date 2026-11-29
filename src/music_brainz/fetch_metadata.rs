@@ -162,13 +162,20 @@ impl MusicBrainzClient {
         let country = release.country.clone().unwrap_or("unknown".to_string());
         let date = release.date.clone().unwrap_or("Unknown date".to_string());
 
-        let album_tracks = self.parse_album_tracks(medium.tracks.as_ref()?);
+        let disc = AlbumDisc::new(medium.position, medium.tracks.as_deref()?);
+        let other_discs = release
+            .media
+            .as_deref()?
+            .iter()
+            .filter(|m| m.position != disc.number && m.is_cd())
+            .map(|m| AlbumDisc::new(m.position, m.tracks.as_deref().unwrap_or_default()))
+            .collect();
 
         let album = Album {
             title,
             country,
-            disc_number: medium.position,
-            tracks: album_tracks,
+            disc,
+            other_discs,
             artist: self.parse_artist(&release.artist_credit),
             date,
             genres: self.parse_genres(release),
@@ -195,18 +202,6 @@ impl MusicBrainzClient {
         }
         // A TOC-based lookup can return releases without an exact Disc ID match.
         first_cd
-    }
-
-    fn parse_album_tracks(&self, tracks: &Vec<Track>) -> Vec<AlbumTrack> {
-        let mut result: Vec<AlbumTrack> = Vec::new();
-
-        for track in tracks {
-            if let Some(album_track) = AlbumTrack::new(track) {
-                result.push(album_track);
-            }
-        }
-
-        result
     }
 
     fn parse_artist(&self, artist_credit: &Option<Vec<ArtistCredit>>) -> String {
@@ -264,14 +259,49 @@ fn is_cd_media_format(format: &str) -> bool {
 
 #[derive(Debug)]
 pub struct Album {
-    pub disc_number: u32,
+    pub disc: AlbumDisc,
+    pub other_discs: Vec<AlbumDisc>,
     pub title: String,
     pub country: String,
     pub date: String,
     pub artist: String,
     pub genres: Vec<String>,
-    pub tracks: Vec<AlbumTrack>,
     pub front_cover_url: Option<String>,
+}
+
+impl Album {
+    pub fn discs(&self) -> impl Iterator<Item = &AlbumDisc> {
+        std::iter::once(&self.disc).chain(&self.other_discs)
+    }
+
+    pub fn next_disc_number(&self) -> Option<u32> {
+        self.other_discs
+            .iter()
+            .map(|disc| disc.number)
+            .filter(|&n| n > self.disc.number)
+            .min()
+    }
+}
+
+impl Medium {
+    fn is_cd(&self) -> bool {
+        !self.discs.is_empty() || self.format.as_deref().is_some_and(is_cd_media_format)
+    }
+}
+
+#[derive(Debug)]
+pub struct AlbumDisc {
+    pub number: u32,
+    pub tracks: Vec<AlbumTrack>,
+}
+
+impl AlbumDisc {
+    fn new(number: u32, tracks: &[Track]) -> Self {
+        Self {
+            number,
+            tracks: tracks.iter().filter_map(AlbumTrack::new).collect(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -327,16 +357,20 @@ mod tests {
     fn uses_the_matching_medium_and_its_release() {
         let album = lookup("disc-two");
         assert_eq!(album.title, "Second edition");
-        assert_eq!(album.disc_number, 2);
-        assert_eq!(album.tracks[0].num, 1);
-        assert_eq!(album.tracks[0].title, "Hey You");
+        assert_eq!(album.disc.number, 2);
+        assert_eq!(album.disc.tracks[0].num, 1);
+        assert_eq!(album.disc.tracks[0].title, "Hey You");
+        assert_eq!(album.other_discs[0].tracks[0].title, "In the Flesh?");
+        assert_eq!(album.next_disc_number(), None);
+        assert_eq!(lookup("disc-one").next_disc_number(), Some(2));
     }
 
     #[test]
     fn falls_back_to_the_first_cd_when_no_disc_id_matches() {
         let album = lookup("unknown");
         assert_eq!(album.title, "First edition");
-        assert_eq!(album.disc_number, 2);
-        assert_eq!(album.tracks[0].title, "First CD");
+        assert_eq!(album.disc.number, 2);
+        assert_eq!(album.disc.tracks[0].title, "First CD");
+        assert!(album.other_discs.is_empty());
     }
 }

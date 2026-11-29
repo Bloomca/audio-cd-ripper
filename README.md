@@ -6,6 +6,10 @@ It uses [rust-cd-da-reader](https://github.com/Bloomca/rust-cd-da-reader) librar
 
 By default, it will try to automatically detect a CD drive with an audio CD in it and will create a folder for the album from where you run it, but you can specify both a specific disk (with a `--disk` argument) and the output folder (with a `--out` argument).
 
+Tracks normally use just the title as their filename. However, if there are multiple tracks with the same name, they get the track number in front of them (e.g. `05 – Untitled.flac` and `11 – Untitled.flac`). If there are multiple discs, they also get a disc number in front of the track number to avoid collision.
+
+When resuming, the ripper checks the FLAC's `DISCNUMBER` and `TRACKNUMBER` metadata. A previously saved track with matching tags is skipped or renamed if there are multiple tracks with the same title. Tracks without metadata (in theory this should not happen as this application tags every track) are left untouched.
+
 ## Install from crates.io
 
 You can install it directly from [crates.io](https://crates.io/crates/audio-cd-ripper):
@@ -40,7 +44,6 @@ MusicBrainzId: pT9QJuVCB.sW2mIKmcUC7LK9ChU-
 Found album Honeymoon by Lana Del Rey from 2015-09-18, XE release
 There are 14 tracks total
 Creating new folder for the album: /Users/vsevolodzaikov/projects/personal/audio-cd-ripper/Honeymoon
-Missing 14 track(s), starting rip
 
 Writing track #1: Honeymoon
   Reading and encoding: [05:51 / 05:51] 100.0%
@@ -53,7 +56,6 @@ Writing track #14: Don’t Let Me Be Misunderstood
   Reading and encoding: [03:04 / 03:04] 100.0%
   Successfully added metadata
   Successfully wrote the track #14: Don’t Let Me Be Misunderstood
-All tracks were written successfully
 Cover art saved to: /Users/vsevolodzaikov/projects/personal/audio-cd-ripper/Honeymoon/folder.jpg
 Successfully saved the album data
 Success!

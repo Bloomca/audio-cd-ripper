@@ -43,9 +43,9 @@ fn read_drive(
 ) {
     let result = read_drive::read_drive(reader, drive_label, tracks, out_dir, skip_artwork);
 
-    if result.is_err() {
-        println!("Error while reading drive {}", drive_label);
-    } else {
-        println!("Success!");
+    if let Err(error) = result {
+        eprintln!("Error while reading drive {drive_label}: {error}");
+        std::process::exit(1);
     }
+    println!("Success!");
 }

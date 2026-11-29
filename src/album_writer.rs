@@ -1,9 +1,12 @@
+mod track_files;
+
 use std::fs;
 use std::io::Read;
 use std::io::Result;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
+use track_files::{FilenamePlan, TrackId, move_noclobber, sanitize_title};
 
 use crate::music_brainz::{Album, AlbumTrack};
 use cd_da_reader::{CdReader, Toc};
@@ -23,25 +26,18 @@ pub fn write_album(
     skip_artwork: bool,
 ) -> Result<()> {
     let new_dir = out_dir.join(sanitize_title(&album.title));
-    let mut all_requested_tracks: Vec<(u8, &AlbumTrack)> = Vec::new();
 
-    for track in &album.tracks {
-        let Ok(track_num) = track.num.try_into() else {
-            println!(
-                "Could not convert the track number into u8 for {}. The value is {}.",
-                track.title, track.num
-            );
-            continue;
-        };
-
-        if let Some(selected_tracks) = selected_tracks
-            && !selected_tracks.contains(&track_num)
-        {
-            continue;
-        }
-
-        all_requested_tracks.push((track_num, track));
-    }
+    let plan = FilenamePlan::new(album.discs().flat_map(|disc| {
+        disc.tracks.iter().map(|track| {
+            (
+                TrackId {
+                    disc: disc.number,
+                    track: track.num,
+                },
+                track.title.as_str(),
+            )
+        })
+    }));
 
     if new_dir.exists() {
         println!(
@@ -53,36 +49,8 @@ pub fn write_album(
         fs::create_dir(new_dir.as_path())?;
     }
 
-    let mut tracks_to_rip: Vec<(u8, &AlbumTrack)> = Vec::new();
-    for (track_num, track) in &all_requested_tracks {
-        let track_path = track_file_path(&new_dir, track);
-        if !track_path.exists() {
-            tracks_to_rip.push((*track_num, *track));
-        }
-    }
-
     let artwork_missing = !has_album_art(&new_dir);
     let should_fetch_artwork = !skip_artwork && artwork_missing;
-    if tracks_to_rip.is_empty() && !should_fetch_artwork {
-        if skip_artwork {
-            println!(
-                "All requested tracks already exist in {}, nothing else to do",
-                new_dir.display()
-            );
-        } else {
-            println!(
-                "All requested tracks and artwork already exist in {}, nothing else to do",
-                new_dir.display()
-            );
-        }
-        return Ok(());
-    }
-
-    if !tracks_to_rip.is_empty() {
-        println!("Missing {} track(s), starting rip", tracks_to_rip.len());
-    } else {
-        println!("All requested tracks already exist, only artwork is missing");
-    }
 
     if skip_artwork {
         println!("Skipping artwork download as requested");
@@ -92,17 +60,30 @@ pub fn write_album(
 
     let mut failed_tracks: Vec<(u8, String)> = Vec::new();
 
-    for (track_num, track) in tracks_to_rip {
+    for track in &album.disc.tracks {
+        let Ok(track_num) = u8::try_from(track.num) else {
+            println!("Invalid track number {} for {}", track.num, track.title);
+            continue;
+        };
+        if selected_tracks.is_some_and(|selected| !selected.contains(&track_num)) {
+            continue;
+        }
+        let id = TrackId {
+            disc: album.disc.number,
+            track: track.num,
+        };
+        let path = match plan.resolve(&new_dir, id, &track.title) {
+            Ok(Some(path)) => path,
+            Ok(None) => continue,
+            Err(e) => {
+                eprintln!("Could not prepare track #{track_num}: {e}");
+                failed_tracks.push((track_num, track.title.clone()));
+                continue;
+            }
+        };
         println!("\nWriting track #{}: {}", track_num, track.title);
 
-        match write_track_as_flac_with_progress(
-            new_dir.join(sanitize_title(&track.title)),
-            reader,
-            toc,
-            track_num,
-            track,
-            album,
-        ) {
+        match write_track_as_flac_with_progress(&path, reader, toc, track_num, track, album) {
             Ok(_) => {}
             Err(error) => {
                 println!("Could not write track #{}, {}", track_num, track.title);
@@ -118,9 +99,7 @@ pub fn write_album(
         );
     }
 
-    if failed_tracks.is_empty() {
-        println!("All tracks were written successfully");
-    } else {
+    if !failed_tracks.is_empty() {
         println!("Failed to write {} track(s):", failed_tracks.len());
         for (track_num, track_title) in &failed_tracks {
             println!("#{} {}", track_num, track_title);
@@ -142,48 +121,34 @@ pub fn write_album(
         }
     };
 
-    if failed_tracks.is_empty() {
-        println!("Successfully saved the album data");
-    } else {
-        println!("Successfully saved some album data");
+    if !failed_tracks.is_empty() {
+        return Err(std::io::Error::other("not all requested tracks were saved"));
     }
-
+    println!("Successfully saved the album data");
+    if let Some(next) = album.next_disc_number() {
+        println!(
+            "MusicBrainz lists another CD in this release. Rip disc {next} with the same output directory to save its tracks in {}.",
+            new_dir.display()
+        );
+    }
     Ok(())
 }
 
 fn write_track_as_flac_with_progress(
-    file_path: PathBuf,
+    file: &Path,
     reader: &CdReader,
     toc: &Toc,
     track_num: u8,
     track: &AlbumTrack,
     album: &Album,
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let file = file_path.with_extension("flac");
-
-    if file.exists() {
-        println!("File {} already exists", file.display());
-        return Ok(());
-    }
-
-    let temp_file = file.with_extension("flac.tmp");
-    if temp_file.exists() {
-        fs::remove_file(&temp_file)?;
-    }
-
-    let result = (|| -> std::result::Result<(), Box<dyn std::error::Error>> {
-        write_track_to_temp_flac(&temp_file, reader, toc, track_num)?;
-        update_track_metadata(&temp_file, track, album)?;
-        println!("\r  Successfully added metadata");
-        fs::rename(&temp_file, &file)?;
-        Ok(())
-    })();
-
-    if result.is_err() {
-        let _ = fs::remove_file(&temp_file);
-    }
-
-    result
+    let temp = tempfile::tempdir_in(file.parent().expect("track path has an album directory"))?;
+    let temp_file = temp.path().join("track.flac");
+    write_track_to_temp_flac(&temp_file, reader, toc, track_num)?;
+    update_track_metadata(&temp_file, track, album)?;
+    println!("\r  Successfully added metadata");
+    move_noclobber(&temp_file, file)?;
+    Ok(())
 }
 
 fn write_track_to_temp_flac(
@@ -280,7 +245,7 @@ fn format_duration(seconds: f32) -> String {
 }
 
 fn update_track_metadata(
-    file_path: &PathBuf,
+    file_path: &Path,
     track: &AlbumTrack,
     album: &Album,
 ) -> std::result::Result<bool, flac_codec::Error> {
@@ -290,7 +255,7 @@ fn update_track_metadata(
             vorbis_comment.set("ALBUM", &album.title);
             vorbis_comment.set("ARTIST", &album.artist);
             vorbis_comment.set("TRACKNUMBER", track.num);
-            vorbis_comment.set("DISCNUMBER", album.disc_number);
+            vorbis_comment.set("DISCNUMBER", album.disc.number);
             vorbis_comment.set("DATE", &album.date);
             vorbis_comment.set("COUNTRY", &album.country);
             if !album.genres.is_empty() {
@@ -347,16 +312,4 @@ fn has_album_art(directory_path: &Path) -> bool {
     directory_path.join("folder.jpg").exists()
         || directory_path.join("folder.jpeg").exists()
         || directory_path.join("folder.png").exists()
-}
-
-fn track_file_path(directory_path: &Path, track: &AlbumTrack) -> PathBuf {
-    directory_path
-        .join(sanitize_title(&track.title))
-        .with_extension("flac")
-}
-
-fn sanitize_title(title: &str) -> String {
-    // at least Windows prohibits these characters
-    const FORBIDDEN: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
-    title.chars().filter(|c| !FORBIDDEN.contains(c)).collect()
 }

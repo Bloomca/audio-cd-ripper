@@ -13,7 +13,7 @@ pub fn read_drive(
     skip_artwork: bool,
     number_tracks: bool,
 ) -> Result<()> {
-    println!("Drive with a CD: {drive_label}");
+    println!("Using audio CD drive: {drive_label}");
 
     let toc = reader
         .read_toc()
@@ -53,5 +53,11 @@ fn print_album_info(album: &Album) {
         "Found album {} by {} from {}, {} release",
         album.title, album.artist, album.date, album.country
     );
-    println!("There are {} tracks total", album.disc.tracks.len());
+    if album.medium_count > 1 {
+        println!(
+            "MusicBrainz indicates a multi-disc release: this is disc {}/{}.",
+            album.disc.number, album.medium_count
+        );
+    }
+    println!("Tracks on this disc: {}", album.disc.tracks.len());
 }

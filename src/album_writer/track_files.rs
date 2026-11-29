@@ -100,6 +100,14 @@ impl FilenamePlan {
 
     /// Returns None only when the requested track is already saved with matching tags.
     pub fn resolve(&self, dir: &Path, id: TrackId, title: &str) -> io::Result<Option<PathBuf>> {
+        let already_saved = |path: &Path| {
+            println!(
+                "Skipping track #{}: {title} (found the same track in {}; disc and track tags match).",
+                id.track,
+                path.display()
+            );
+            Ok(None)
+        };
         let filename = plain_filename(title);
         let plain = dir.join(&filename);
         let key = filename.to_lowercase();
@@ -155,11 +163,6 @@ impl FilenamePlan {
         }
         Ok(Some(if use_numbers { numbered } else { plain }))
     }
-}
-
-fn already_saved(path: &Path) -> io::Result<Option<PathBuf>> {
-    println!("Track already saved: {}", path.display());
-    Ok(None)
 }
 
 fn conflict(path: &Path) -> io::Error {

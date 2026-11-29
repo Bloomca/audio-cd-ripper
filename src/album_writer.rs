@@ -50,11 +50,8 @@ pub fn write_album(
         }),
     );
 
-    if new_dir.exists() {
-        println!(
-            "Folder {} already exists, checking for missing files",
-            new_dir.display()
-        );
+    if new_dir.is_dir() {
+        println!("Reusing existing album folder: {}", new_dir.display());
     } else {
         println!("Creating new folder for the album: {}", new_dir.display());
         fs::create_dir(new_dir.as_path())?;
@@ -92,7 +89,13 @@ pub fn write_album(
                 continue;
             }
         };
-        println!("\nWriting track #{}: {}", track_num, track.title);
+        println!(
+            "\nWriting track #{track_num}: {} -> {}",
+            track.title,
+            path.file_name()
+                .expect("track path has a filename")
+                .to_string_lossy()
+        );
 
         match write_track_as_flac_with_progress(&path, reader, toc, track_num, track, album) {
             Ok(_) => {}

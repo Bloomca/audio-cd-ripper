@@ -36,24 +36,24 @@ cd .\audio-cd-ripper\ # (on Windows)
 cargo run
 ```
 
-This will automatically try to detect a CD-ROM with an audio CD; if there are multiple choices, it will try the first one. The output will look something like this:
+The ripper lists drives with readable audio CDs and uses the first one. If more than one is available, it prints a `--disk` command for each choice. The output will look something like this:
 
 ```sh
 user@mac:~/projects/audo-cd-ripper % cargo run
-Drive with a CD: default drive
+Using audio CD drive: disk4
 MusicBrainzId: pT9QJuVCB.sW2mIKmcUC7LK9ChU-
 Found album Honeymoon by Lana Del Rey from 2015-09-18, XE release
-There are 14 tracks total
+Tracks on this disc: 14
 Creating new folder for the album: /Users/vsevolodzaikov/projects/personal/audio-cd-ripper/Honeymoon
 
-Writing track #1: Honeymoon
+Writing track #1: Honeymoon -> Honeymoon.flac
   Reading and encoding: [05:51 / 05:51] 100.0%
   Successfully added metadata
   Successfully wrote the track #1: Honeymoon
 
 ...
 
-Writing track #14: Don’t Let Me Be Misunderstood
+Writing track #14: Don't Let Me Be Misunderstood -> Don't Let Me Be Misunderstood.flac
   Reading and encoding: [03:04 / 03:04] 100.0%
   Successfully added metadata
   Successfully wrote the track #14: Don’t Let Me Be Misunderstood

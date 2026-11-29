@@ -163,9 +163,8 @@ impl MusicBrainzClient {
         let date = release.date.clone().unwrap_or("Unknown date".to_string());
 
         let disc = AlbumDisc::new(medium.position, medium.tracks.as_deref()?);
-        let other_discs = release
-            .media
-            .as_deref()?
+        let media = release.media.as_deref()?;
+        let other_discs = media
             .iter()
             .filter(|m| m.position != disc.number && m.is_cd())
             .map(|m| AlbumDisc::new(m.position, m.tracks.as_deref().unwrap_or_default()))
@@ -175,6 +174,7 @@ impl MusicBrainzClient {
             title,
             country,
             disc,
+            medium_count: media.len(),
             other_discs,
             artist: self.parse_artist(&release.artist_credit),
             date,
@@ -260,6 +260,8 @@ fn is_cd_media_format(format: &str) -> bool {
 #[derive(Debug)]
 pub struct Album {
     pub disc: AlbumDisc,
+    // The medium's position is relative to the entire release (including non-CD media).
+    pub medium_count: usize,
     pub other_discs: Vec<AlbumDisc>,
     pub title: String,
     pub country: String,
@@ -361,6 +363,7 @@ mod tests {
         assert_eq!(album.disc.tracks[0].num, 1);
         assert_eq!(album.disc.tracks[0].title, "Hey You");
         assert_eq!(album.other_discs[0].tracks[0].title, "In the Flesh?");
+        assert_eq!(album.medium_count, 2);
         assert_eq!(album.next_disc_number(), None);
         assert_eq!(lookup("disc-one").next_disc_number(), Some(2));
     }
@@ -372,5 +375,6 @@ mod tests {
         assert_eq!(album.disc.number, 2);
         assert_eq!(album.disc.tracks[0].title, "First CD");
         assert!(album.other_discs.is_empty());
+        assert_eq!(album.medium_count, 2); // DVD + CD; the selected CD is disc 2/2.
     }
 }

@@ -6,7 +6,7 @@ use std::io::Result;
 use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
-use track_files::{FilenamePlan, TrackId, move_noclobber, sanitize_title};
+use track_files::{FilenamePlan, Numbering, TrackId, move_noclobber, sanitize_title};
 
 use crate::music_brainz::{Album, AlbumTrack};
 use cd_da_reader::{CdReader, Toc};
@@ -24,26 +24,34 @@ pub fn write_album(
     selected_tracks: Option<&[u8]>,
     out_dir: &Path,
     skip_artwork: bool,
+    number_tracks: bool,
 ) -> Result<()> {
     let new_dir = out_dir.join(sanitize_title(&album.title));
 
-    let plan = FilenamePlan::new(album.discs().flat_map(|disc| {
-        disc.tracks.iter().map(|track| {
-            (
-                TrackId {
-                    disc: disc.number,
-                    track: track.num,
-                },
-                track.title.as_str(),
-            )
-        })
-    }));
+    let numbering = if number_tracks {
+        Numbering::Always {
+            multi_disc: !album.other_discs.is_empty(),
+        }
+    } else {
+        Numbering::OnCollision
+    };
+    let plan = FilenamePlan::new(
+        numbering,
+        album.discs().flat_map(|disc| {
+            disc.tracks.iter().map(|track| {
+                (
+                    TrackId {
+                        disc: disc.number,
+                        track: track.num,
+                    },
+                    track.title.as_str(),
+                )
+            })
+        }),
+    );
 
-    if new_dir.exists() {
-        println!(
-            "Folder {} already exists, checking for missing files",
-            new_dir.display()
-        );
+    if new_dir.is_dir() {
+        println!("Reusing existing album folder: {}", new_dir.display());
     } else {
         println!("Creating new folder for the album: {}", new_dir.display());
         fs::create_dir(new_dir.as_path())?;
@@ -81,7 +89,13 @@ pub fn write_album(
                 continue;
             }
         };
-        println!("\nWriting track #{}: {}", track_num, track.title);
+        println!(
+            "\nWriting track #{track_num}: {} -> {}",
+            track.title,
+            path.file_name()
+                .expect("track path has a filename")
+                .to_string_lossy()
+        );
 
         match write_track_as_flac_with_progress(&path, reader, toc, track_num, track, album) {
             Ok(_) => {}

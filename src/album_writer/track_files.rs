@@ -15,11 +15,26 @@ pub(super) struct TrackId {
 }
 
 impl TrackId {
-    fn numbered(self, filename: &str) -> String {
-        if self.disc == 1 {
-            format!("{:02} - {filename}", self.track)
-        } else {
+    fn numbered(self, filename: &str, include_disc: bool) -> String {
+        if include_disc {
             format!("{}-{:02} - {filename}", self.disc, self.track)
+        } else {
+            format!("{:02} - {filename}", self.track)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Numbering {
+    OnCollision,
+    Always { multi_disc: bool },
+}
+
+impl Numbering {
+    fn include_disc(self, id: TrackId) -> bool {
+        match self {
+            Self::OnCollision => id.disc != 1,
+            Self::Always { multi_disc } => multi_disc,
         }
     }
 }
@@ -41,30 +56,34 @@ fn plain_filename(title: &str) -> String {
         .into_owned()
 }
 
-#[derive(Default)]
 pub(super) struct FilenamePlan {
-    ambiguous: HashSet<String>,
+    numbering: Numbering,
+    numbered_titles: HashSet<String>,
     numbered_owners: HashMap<String, TrackId>,
 }
 
 impl FilenamePlan {
-    pub fn new<'a>(tracks: impl Iterator<Item = (TrackId, &'a str)>) -> Self {
+    pub fn new<'a>(numbering: Numbering, tracks: impl Iterator<Item = (TrackId, &'a str)>) -> Self {
         let mut groups = HashMap::<String, Vec<(TrackId, String)>>::new();
         for (id, title) in tracks {
             let plain = plain_filename(title);
             groups
                 .entry(plain.to_lowercase())
                 .or_default()
-                .push((id, id.numbered(&plain)));
+                .push((id, id.numbered(&plain, numbering.include_disc(id))));
         }
-        let mut plan = Self::default();
+        let mut plan = Self {
+            numbering,
+            numbered_titles: HashSet::new(),
+            numbered_owners: HashMap::new(),
+        };
         let mut pending: Vec<_> = groups
             .iter()
-            .filter(|(_, tracks)| tracks.len() > 1)
+            .filter(|(_, tracks)| numbering != Numbering::OnCollision || tracks.len() > 1)
             .map(|(name, _)| name.clone())
             .collect();
         while let Some(name) = pending.pop() {
-            if !plan.ambiguous.insert(name.clone()) {
+            if !plan.numbered_titles.insert(name.clone()) {
                 continue;
             }
             for (id, numbered) in &groups[&name] {
@@ -81,10 +100,18 @@ impl FilenamePlan {
 
     /// Returns None only when the requested track is already saved with matching tags.
     pub fn resolve(&self, dir: &Path, id: TrackId, title: &str) -> io::Result<Option<PathBuf>> {
+        let already_saved = |path: &Path| {
+            println!(
+                "Skipping track #{}: {title} (found the same track in {}; disc and track tags match).",
+                id.track,
+                path.display()
+            );
+            Ok(None)
+        };
         let filename = plain_filename(title);
         let plain = dir.join(&filename);
         let key = filename.to_lowercase();
-        let mut use_numbers = self.ambiguous.contains(&key);
+        let mut use_numbers = self.numbered_titles.contains(&key);
         match inspect(&plain)? {
             Existing::Missing => (),
             Existing::Unknown => {
@@ -99,7 +126,8 @@ impl FilenamePlan {
                 use_numbers = true;
                 // If the plain path is itself a planned numbered name, its owner belongs there.
                 if self.numbered_owners.get(&key) != Some(&found) {
-                    let dest = dir.join(found.numbered(&filename));
+                    let dest =
+                        dir.join(found.numbered(&filename, self.numbering.include_disc(found)));
                     match inspect(&dest)? {
                         Existing::Missing => {
                             move_noclobber(&plain, &dest)?;
@@ -113,19 +141,28 @@ impl FilenamePlan {
         }
 
         // A previous rip may already have used the numbered path because the plain one was occupied.
-        let numbered = dir.join(id.numbered(&filename));
+        let include_disc = self.numbering.include_disc(id);
+        let numbered = dir.join(id.numbered(&filename, include_disc));
         match inspect(&numbered)? {
-            Existing::Track(found) if found == id => already_saved(&numbered),
-            Existing::Missing if use_numbers => Ok(Some(numbered)),
-            _ if use_numbers => Err(conflict(&numbered)),
-            _ => Ok(Some(plain)),
+            Existing::Track(found) if found == id => return already_saved(&numbered),
+            Existing::Missing => (),
+            _ if use_numbers => return Err(conflict(&numbered)),
+            _ => (),
         }
-    }
-}
 
-fn already_saved(path: &Path) -> io::Result<Option<PathBuf>> {
-    println!("Track already saved: {}", path.display());
-    Ok(None)
+        // Switching modes can change the prefix (e.g. 01 vs 1-01). Reuse a tagged
+        // rip rather than encoding it again. Only the explicit flag requests a rename.
+        let alternate = dir.join(id.numbered(&filename, !include_disc));
+        if matches!(inspect(&alternate)?, Existing::Track(found) if found == id) {
+            if self.numbering == Numbering::OnCollision {
+                return already_saved(&alternate);
+            }
+            move_noclobber(&alternate, &numbered)?;
+            println!("Renamed {} to {}", alternate.display(), numbered.display());
+            return already_saved(&numbered);
+        }
+        Ok(Some(if use_numbers { numbered } else { plain }))
+    }
 }
 
 fn conflict(path: &Path) -> io::Error {

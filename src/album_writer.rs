@@ -289,7 +289,13 @@ fn fetch_album_art(
         return Ok(());
     };
 
-    let user_agent = "audio-cd-ripper/0.1.0 (mail@bloomca.me)";
+    let user_agent = concat!(
+        "audio-cd-ripper/",
+        env!("CARGO_PKG_VERSION"),
+        " (",
+        env!("CARGO_PKG_REPOSITORY"),
+        ")"
+    );
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .build()

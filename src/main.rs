@@ -2,6 +2,7 @@ mod album_writer;
 mod cli;
 mod music_brainz;
 mod read_drive;
+mod release_choice;
 
 use cd_da_reader::{CdReader, DriveInfo};
 use std::io::{self, Write};
@@ -9,7 +10,7 @@ use std::io::{self, Write};
 fn main() {
     let args = cli::parse_cli_args();
 
-    let drive_label = args.disk.unwrap_or_else(|| {
+    let drive_label = args.disk.clone().unwrap_or_else(|| {
         let drives = CdReader::list_drives().unwrap_or_else(|error| {
             eprintln!("Could not list CD drives: {error}");
             std::process::exit(1);
@@ -24,14 +25,10 @@ fn main() {
         std::process::exit(1);
     });
 
-    read_drive(
-        reader,
-        &drive_label,
-        args.tracks.as_deref(),
-        args.out_dir.as_path(),
-        args.skip_artwork,
-        args.number_tracks,
-    );
+    if let Err(error) = read_drive::read_drive(reader, &drive_label, &args) {
+        eprintln!("Error while reading drive {drive_label}: {error}");
+        std::process::exit(1);
+    }
 }
 
 fn select_audio_drive(drives: Vec<DriveInfo>, mut out: impl Write) -> io::Result<String> {
@@ -56,30 +53,6 @@ fn select_audio_drive(drives: Vec<DriveInfo>, mut out: impl Write) -> io::Result
         }
     }
     Ok(first)
-}
-
-fn read_drive(
-    reader: CdReader,
-    drive_label: &str,
-    tracks: Option<&[u8]>,
-    out_dir: &std::path::Path,
-    skip_artwork: bool,
-    number_tracks: bool,
-) {
-    let result = read_drive::read_drive(
-        reader,
-        drive_label,
-        tracks,
-        out_dir,
-        skip_artwork,
-        number_tracks,
-    );
-
-    if let Err(error) = result {
-        eprintln!("Error while reading drive {drive_label}: {error}");
-        std::process::exit(1);
-    }
-    println!("Success!");
 }
 
 #[cfg(test)]

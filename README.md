@@ -12,6 +12,16 @@ To number **every** filename, run `audio-cd-ripper --number-tracks`. A single-CD
 
 When resuming, the ripper checks the FLAC's `DISCNUMBER` and `TRACKNUMBER` metadata. A previously saved track with matching tags is skipped or renamed if there are multiple tracks with the same title. Tracks without metadata (in theory this should not happen as this application tags every track) are left untouched.
 
+## Choosing a MusicBrainz release
+
+CD layout identifies a disc ID, but the same layout can point to multiple releases, which can be both geographic differences and re-releases. By default it grabs the first one, but you can choose manually:
+
+```sh
+audio-cd-ripper --list-releases  # Choose with ↑/↓, Enter to select, Esc to cancel
+```
+
+This will give an interactive list where you can choose a specific version based on the year, area and barcode.
+
 ## Install from crates.io
 
 You can install it directly from [crates.io](https://crates.io/crates/audio-cd-ripper):
@@ -41,8 +51,15 @@ The ripper lists drives with readable audio CDs and uses the first one. If more 
 ```sh
 user@mac:~/projects/audo-cd-ripper % cargo run
 Using audio CD drive: disk4
-MusicBrainzId: pT9QJuVCB.sW2mIKmcUC7LK9ChU-
-Found album Honeymoon by Lana Del Rey from 2015-09-18, XE release
+MusicBrainz Disc ID: pT9QJuVCB.sW2mIKmcUC7LK9ChU- (https://musicbrainz.org/cdtoc/pT9QJuVCB.sW2mIKmcUC7LK9ChU-)
+
+5 releases match this Disc ID exactly.
+Using the first candidate: Lana Del Rey — Honeymoon | XE | 2015-09-18 | barcode 602547488305
+Other available releases:
+  Lana Del Rey — Honeymoon | MX | 2015-09-18 | barcode 602547488305
+  ...
+To choose interactively, run: audio-cd-ripper --list-releases
+
 Tracks on this disc: 14
 Creating new folder for the album: /Users/vsevolodzaikov/projects/personal/audio-cd-ripper/Honeymoon
 

@@ -1,3 +1,4 @@
+use crate::release_choice::ReleaseMode;
 use std::env;
 use std::path::PathBuf;
 
@@ -7,6 +8,7 @@ pub struct CliArgs {
     pub out_dir: PathBuf,
     pub skip_artwork: bool,
     pub number_tracks: bool,
+    pub release: ReleaseMode,
 }
 
 pub fn parse_cli_args() -> CliArgs {
@@ -15,6 +17,7 @@ pub fn parse_cli_args() -> CliArgs {
     let mut out: Option<String> = None;
     let mut skip_artwork = false;
     let mut number_tracks = false;
+    let mut release = None;
     let mut args = env::args().skip(1);
 
     while let Some(arg) = args.next() {
@@ -65,6 +68,27 @@ pub fn parse_cli_args() -> CliArgs {
             continue;
         }
 
+        if arg == "--list-releases" || arg == "--release" || arg.starts_with("--release=") {
+            if release.is_some() {
+                exit_with_usage_error("Choose only one of --list-releases and --release <MBID>");
+            }
+            release = Some(if arg == "--list-releases" {
+                ReleaseMode::Pick
+            } else {
+                let id = arg
+                    .strip_prefix("--release=")
+                    .map(str::to_owned)
+                    .or_else(|| args.next());
+                let Some(id) = id.filter(|id| !id.is_empty() && !id.starts_with('-')) else {
+                    exit_with_usage_error(
+                        "Expected a release MBID after --release. To choose interactively, use --list-releases.",
+                    );
+                };
+                ReleaseMode::ById(id)
+            });
+            continue;
+        }
+
         if arg == "--number-tracks" {
             number_tracks = true;
             continue;
@@ -86,6 +110,7 @@ pub fn parse_cli_args() -> CliArgs {
         out_dir,
         skip_artwork,
         number_tracks,
+        release: release.unwrap_or(ReleaseMode::Auto),
     }
 }
 
@@ -175,6 +200,8 @@ Options:
   --skip-artwork       Skip downloading album artwork
   --number-tracks      Prefix every filename with the track number
                        (disc and track on multi-CD releases)
+  --list-releases      Choose an edition with ↑/↓, Enter to select, Esc to cancel
+  --release <MBID>     Use a specific MusicBrainz release ID without prompting
   --help, -h           Show this help message and exit
 
 Examples:

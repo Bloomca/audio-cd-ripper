@@ -14,6 +14,8 @@ pub struct Release {
     pub title: String,
     pub date: Option<String>,
     pub country: Option<String>,
+    pub barcode: Option<String>,
+    pub disambiguation: Option<String>,
     pub genres: Option<Vec<Genre>>,
     pub tags: Option<Vec<Genre>>,
     #[serde(rename = "cover-art-archive")]
@@ -136,28 +138,51 @@ impl MusicBrainzClient {
         Ok(response)
     }
 
-    pub fn lookup_metadata(&self, toc: &Toc) -> Option<Album> {
+    pub fn lookup_releases(&self, toc: &Toc) -> Result<ReleaseMatches, MusicBrainzError> {
         let disc = calculate_id::calculate_music_brainz_disc(toc);
 
-        println!("MusicBrainzId: {}", disc.id);
+        println!(
+            "MusicBrainz Disc ID: {id} (https://musicbrainz.org/cdtoc/{id})",
+            id = disc.id
+        );
 
         let includes: Vec<&str> = vec!["recordings", "artist-credits", "genres"];
 
-        let result = self.lookup_by_disc_id(&disc.id, &disc.toc_query, &includes);
+        let response = self.lookup_by_disc_id(&disc.id, &disc.toc_query, &includes)?;
+        Ok(Self::release_matches(&response, &disc.id))
+    }
 
-        match result {
-            Ok(response) => self.parse_metadata(&response, &disc.id),
-            Err(error) => {
-                println!("{:#?}", error);
-
-                None
+    pub(crate) fn release_matches(response: &MusicBrainzResponse, disc_id: &str) -> ReleaseMatches {
+        let mut exact = Vec::new();
+        let mut possible = Vec::new();
+        for release in response.releases.iter().flatten() {
+            let media = release.media.as_deref().unwrap_or_default();
+            if let Some(medium) = media
+                .iter()
+                .find(|m| m.discs.iter().any(|d| d.id == disc_id))
+            {
+                exact.push((release, medium));
+            } else if let Some(medium) = media
+                .iter()
+                .find(|m| m.format.as_deref().is_some_and(is_cd_media_format))
+            {
+                // A TOC-based lookup can return releases without an exact Disc ID.
+                // Keep the existing first-CD fallback within each such release.
+                possible.push((release, medium));
             }
+        }
+        let exact_match = !exact.is_empty();
+        let candidates = if exact_match { exact } else { possible };
+        ReleaseMatches {
+            exact_match,
+            albums: candidates
+                .into_iter()
+                .filter_map(|(release, medium)| Self::parse_album(release, medium))
+                .collect(),
         }
     }
 
-    fn parse_metadata(&self, response: &MusicBrainzResponse, disc_id: &str) -> Option<Album> {
-        let (release, medium) = Self::select_medium(response.releases.as_deref()?, disc_id)?;
-
+    fn parse_album(release: &Release, medium: &Medium) -> Option<Album> {
         let title = release.title.clone();
         let country = release.country.clone().unwrap_or("unknown".to_string());
         let date = release.date.clone().unwrap_or("Unknown date".to_string());
@@ -171,40 +196,24 @@ impl MusicBrainzClient {
             .collect();
 
         let album = Album {
+            release_id: release.id.clone(),
+            barcode: release.barcode.clone(),
+            disambiguation: release.disambiguation.clone(),
             title,
             country,
             disc,
             medium_count: media.len(),
             other_discs,
-            artist: self.parse_artist(&release.artist_credit),
+            artist: Self::parse_artist(&release.artist_credit),
             date,
-            genres: self.parse_genres(release),
-            front_cover_url: self.parse_cover_art(release),
+            genres: Self::parse_genres(release),
+            front_cover_url: Self::parse_cover_art(release),
         };
 
         Some(album)
     }
 
-    fn select_medium<'a>(
-        releases: &'a [Release],
-        disc_id: &str,
-    ) -> Option<(&'a Release, &'a Medium)> {
-        let mut first_cd = None;
-        for release in releases {
-            for medium in release.media.as_deref().unwrap_or_default() {
-                if medium.discs.iter().any(|disc| disc.id == disc_id) {
-                    return Some((release, medium));
-                }
-                if first_cd.is_none() && medium.format.as_deref().is_some_and(is_cd_media_format) {
-                    first_cd = Some((release, medium));
-                }
-            }
-        }
-        // A TOC-based lookup can return releases without an exact Disc ID match.
-        first_cd
-    }
-
-    fn parse_artist(&self, artist_credit: &Option<Vec<ArtistCredit>>) -> String {
+    fn parse_artist(artist_credit: &Option<Vec<ArtistCredit>>) -> String {
         let Some(artist_credit) = artist_credit else {
             return "Unknown artist".to_string();
         };
@@ -221,7 +230,7 @@ impl MusicBrainzClient {
         artist.name.clone()
     }
 
-    fn parse_cover_art(&self, release: &Release) -> Option<String> {
+    fn parse_cover_art(release: &Release) -> Option<String> {
         let Some(cover_art) = &release.cover_art_archive else {
             return None;
         };
@@ -236,7 +245,7 @@ impl MusicBrainzClient {
         None
     }
 
-    fn parse_genres(&self, release: &Release) -> Vec<String> {
+    fn parse_genres(release: &Release) -> Vec<String> {
         let genre_source = release.genres.as_ref().or(release.tags.as_ref());
         let Some(genre_source) = genre_source else {
             return Vec::new();
@@ -258,7 +267,16 @@ fn is_cd_media_format(format: &str) -> bool {
 }
 
 #[derive(Debug)]
+pub struct ReleaseMatches {
+    pub exact_match: bool,
+    pub albums: Vec<Album>,
+}
+
+#[derive(Debug)]
 pub struct Album {
+    pub release_id: String,
+    pub barcode: Option<String>,
+    pub disambiguation: Option<String>,
     pub disc: AlbumDisc,
     // The medium's position is relative to the entire release (including non-CD media).
     pub medium_count: usize,
@@ -350,8 +368,10 @@ mod tests {
                   "tracks": [{ "number": "1", "title": "Hey You" }] }
             ] }
         ] })).unwrap();
-        MusicBrainzClient::new("test", "0", "test")
-            .parse_metadata(&response, disc_id)
+        MusicBrainzClient::release_matches(&response, disc_id)
+            .albums
+            .into_iter()
+            .next()
             .unwrap()
     }
 

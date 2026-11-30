@@ -13,7 +13,11 @@ pub fn read_drive(reader: CdReader, drive_label: &str, args: &CliArgs) -> Result
         .read_toc()
         .map_err(|error| Error::other(error.to_string()))?;
 
-    let client = MusicBrainzClient::new("audio-cd-ripper", "0.1.0", "mail@bloomca.me");
+    let client = MusicBrainzClient::new(
+        "audio-cd-ripper",
+        env!("CARGO_PKG_VERSION"),
+        env!("CARGO_PKG_REPOSITORY"),
+    );
 
     let matches = client
         .lookup_releases(&toc)

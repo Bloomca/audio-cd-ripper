@@ -1,6 +1,6 @@
 [package]
 name = "audio-cd-ripper"
-version = "0.3.0"
+version = "1.0.0"
 edition = "2024"
 description = "Audio CD ripper for Windows, macOS and Linux with automatic metadata fetching"
 repository = "https://github.com/Bloomca/audio-cd-ripper"
